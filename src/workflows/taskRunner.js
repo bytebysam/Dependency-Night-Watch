@@ -3,6 +3,8 @@ import {
     loadCheckpoint
 } from "../storage/checkpointStore.js";
 
+import { logEvent } from "../storage/runLogger.js";
+
 export async function runTasks(runId, tasks, handlers) {
     const taskIds = tasks.map(task => task.id);
 
@@ -17,6 +19,7 @@ export async function runTasks(runId, tasks, handlers) {
     }
 
     let checkpoint = await loadCheckpoint(runId);
+    const isResume = Boolean(checkpoint);
 
     if (!checkpoint) {
         checkpoint = {
@@ -26,6 +29,12 @@ export async function runTasks(runId, tasks, handlers) {
             currentTask: null,
             errors: []
         };
+
+        await logEvent(runId, "RUN_STARTED");
+    } else {
+        await logEvent(runId, "WORKFLOW_RESUMED", {
+            completedTasks: checkpoint.completedTasks
+        });
     }
 
     const completed = new Set(checkpoint.completedTasks);
@@ -38,6 +47,9 @@ export async function runTasks(runId, tasks, handlers) {
     for (const task of tasks) {
         if (completed.has(task.id)) {
             console.log(`SKIPPING: ${task.id} (already completed)`);
+            await logEvent(runId, "TASK_SKIPPED", {
+                taskId: task.id
+            });
             continue;
         }
 
@@ -45,6 +57,10 @@ export async function runTasks(runId, tasks, handlers) {
 
         checkpoint.currentTask = task.id;
         await saveCheckpoint(runId, checkpoint);
+
+        await logEvent(runId, "TASK_STARTED", {
+            taskId: task.id
+        });
 
         try {
             await handlers[task.id]();
@@ -59,6 +75,10 @@ export async function runTasks(runId, tasks, handlers) {
 
             await saveCheckpoint(runId, checkpoint);
 
+            await logEvent(runId, "TASK_COMPLETED", {
+                taskId: task.id
+            });
+
             console.log(`COMPLETED: ${task.id}`);
         } catch (error) {
             checkpoint.status = "FAILED";
@@ -71,6 +91,11 @@ export async function runTasks(runId, tasks, handlers) {
 
             await saveCheckpoint(runId, checkpoint);
 
+            await logEvent(runId, "TASK_FAILED", {
+                taskId: task.id,
+                error: error.message
+            });
+
             console.error(`FAILED: ${task.id}`);
             throw error;
         }
@@ -80,6 +105,7 @@ export async function runTasks(runId, tasks, handlers) {
     checkpoint.currentTask = null;
 
     await saveCheckpoint(runId, checkpoint);
+    await logEvent(runId, "RUN_COMPLETED");
 
     console.log("ALL TASKS COMPLETED");
 
