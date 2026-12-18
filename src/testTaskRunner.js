@@ -1,7 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { runTasks } from "./workflows/taskRunner.js";
 import { loadCheckpoint } from "./storage/checkpointStore.js";
 
-const runId = "night-crew-recovery-test";
+const runId = `recovery-test-${randomUUID()}`;
 
 const executionCount = {
     scan: 0,
@@ -51,13 +52,11 @@ async function testRecovery() {
     console.log("\n========== RESTARTING ==========\n");
 
     const result = await runTasks(runId, tasks, handlers);
+    const checkpoint = await loadCheckpoint(runId);
 
     console.log("\n========== FINAL RESULTS ==========\n");
-
     console.log("Execution counts:", executionCount);
     console.log("Final status:", result.status);
-
-    const checkpoint = await loadCheckpoint(runId);
 
     if (
         result.status === "COMPLETED" &&
