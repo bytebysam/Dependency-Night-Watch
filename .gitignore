@@ -1,0 +1,13 @@
+node_modules/
+.env
+.env.*
+!.env.example
+
+target-repo/
+reports/*.json
+
+runs/checkpoints/
+runs/logs/
+
+*.tmp
+.DS_Store
