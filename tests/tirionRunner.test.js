@@ -181,3 +181,37 @@ test("rejects an invalid timeout", async () => {
         await rm(fixture.root, { recursive: true, force: true });
     }
 });
+
+test("rejects a bare Tirion command name", async () => {
+    const fixture = await createFixture();
+
+    try {
+        await assert.rejects(
+            runTirionTask({
+                workspace: fixture.root,
+                prompt: "Run a task.",
+                command: "tirion"
+            }),
+            /absolute executable path/
+        );
+    } finally {
+        await rm(fixture.root, { recursive: true, force: true });
+    }
+});
+
+test("rejects an empty Tirion executable path", async () => {
+    const fixture = await createFixture();
+
+    try {
+        await assert.rejects(
+            runTirionTask({
+                workspace: fixture.root,
+                prompt: "Run a task.",
+                command: ""
+            }),
+            /absolute executable path/
+        );
+    } finally {
+        await rm(fixture.root, { recursive: true, force: true });
+    }
+});

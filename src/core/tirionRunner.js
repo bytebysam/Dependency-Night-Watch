@@ -1,3 +1,4 @@
+import "dotenv/config";
 import { spawn } from "node:child_process";
 import {
     mkdtemp,
@@ -31,7 +32,7 @@ export async function runTirionTask({
     workspace,
     prompt,
     timeoutMs = DEFAULT_TIMEOUT_MS,
-    command = "tirion"
+    command = process.env.TIRION_BIN
 }) {
     if (typeof workspace !== "string" || !workspace.trim()) {
         throw new Error("A workspace directory is required");
@@ -39,6 +40,10 @@ export async function runTirionTask({
 
     if (typeof prompt !== "string" || !prompt.trim()) {
         throw new Error("A non-empty task prompt is required");
+    }
+
+    if (typeof command !== "string" || !path.isAbsolute(command)) {
+        throw new Error("Tirion command must be configured as an absolute executable path");
     }
 
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
