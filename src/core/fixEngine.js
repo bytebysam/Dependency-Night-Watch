@@ -1,4 +1,8 @@
-import { readFile, writeFile } from "node:fs/promises";
+import {
+    readFile,
+    writeFile,
+    realpath
+} from "node:fs/promises";
 import path from "node:path";
 
 const SAFE_FIXES = {
@@ -8,6 +12,33 @@ const SAFE_FIXES = {
     }
 };
 
+async function resolveSafeFile(root, relativePath) {
+    const absoluteRoot = path.resolve(root);
+    const realRoot = await realpath(absoluteRoot);
+    const candidate = path.resolve(realRoot, relativePath);
+    const relative = path.relative(realRoot, candidate);
+
+    if (
+        !relative ||
+        relative.startsWith("..") ||
+        path.isAbsolute(relative)
+    ) {
+        throw new Error(`Unsafe file path: ${relativePath}`);
+    }
+
+    const realFile = await realpath(candidate);
+    const realRelative = path.relative(realRoot, realFile);
+
+    if (
+        realRelative.startsWith("..") ||
+        path.isAbsolute(realRelative)
+    ) {
+        throw new Error(`Unsafe file path: ${relativePath}`);
+    }
+
+    return realFile;
+}
+
 export async function previewFixes(root, issues) {
     const proposals = [];
 
@@ -16,19 +47,30 @@ export async function previewFixes(root, issues) {
 
         if (!rule) continue;
 
-        const absoluteRoot = path.resolve(root);
-        const filePath = path.resolve(absoluteRoot, issue.file);
-        const relative = path.relative(absoluteRoot, filePath);
-
-        if (relative.startsWith("..") || path.isAbsolute(relative)) {
+        if (!Number.isSafeInteger(issue.line) || issue.line < 1) {
             continue;
         }
 
-        const content = await readFile(filePath, "utf8");
+        let filePath;
+
+        try {
+            filePath = await resolveSafeFile(root, issue.file);
+        } catch {
+            continue;
+        }
+
+        let content;
+
+        try {
+            content = await readFile(filePath, "utf8");
+        } catch {
+            continue;
+        }
+
         const lines = content.split(/\r?\n/);
         const index = issue.line - 1;
 
-        if (index < 0 || index >= lines.length) continue;
+        if (index >= lines.length) continue;
 
         if (!rule.pattern.test(lines[index])) {
             proposals.push({
@@ -43,6 +85,7 @@ export async function previewFixes(root, issues) {
 
         proposals.push({
             issueId: issue.id,
+            category: issue.category,
             file: issue.file,
             line: issue.line,
             status: "PROPOSED",
@@ -62,6 +105,21 @@ export async function applyFixes(root, proposals) {
     for (const proposal of proposals) {
         if (proposal.status !== "PROPOSED") continue;
 
+        const rule = SAFE_FIXES[proposal.category];
+
+        if (!rule) {
+            throw new Error("Unsupported automatic fix category");
+        }
+
+        if (
+            !Number.isSafeInteger(proposal.line) ||
+            proposal.line < 1 ||
+            typeof proposal.before !== "string" ||
+            !rule.pattern.test(proposal.before)
+        ) {
+            throw new Error("Invalid or unsafe fix proposal");
+        }
+
         if (!grouped.has(proposal.file)) {
             grouped.set(proposal.file, []);
         }
@@ -70,31 +128,42 @@ export async function applyFixes(root, proposals) {
     }
 
     for (const [relativePath, fileProposals] of grouped) {
-        const absoluteRoot = path.resolve(root);
-        const filePath = path.resolve(absoluteRoot, relativePath);
-        const relative = path.relative(absoluteRoot, filePath);
-
-        if (relative.startsWith("..") || path.isAbsolute(relative)) {
-            throw new Error(`Unsafe file path: ${relativePath}`);
-        }
-
+        const filePath = await resolveSafeFile(root, relativePath);
         const original = await readFile(filePath, "utf8");
         const newline = original.includes("\r\n") ? "\r\n" : "\n";
         const lines = original.split(/\r?\n/);
 
+        const indexes = new Set();
+
         for (const proposal of fileProposals) {
             const index = proposal.line - 1;
+
+            if (index >= lines.length) {
+                throw new Error(
+                    `Invalid proposal line: ${relativePath}:${proposal.line}`
+                );
+            }
+
+            if (indexes.has(index)) {
+                throw new Error(
+                    `Duplicate fix proposal: ${relativePath}:${proposal.line}`
+                );
+            }
 
             if (lines[index] !== proposal.before) {
                 throw new Error(
                     `File changed since preview: ${relativePath}:${proposal.line}`
                 );
             }
-        }
 
-        const indexes = new Set(
-            fileProposals.map(proposal => proposal.line - 1)
-        );
+            if (!SAFE_FIXES[proposal.category].pattern.test(lines[index])) {
+                throw new Error(
+                    `Unsafe fix proposal: ${relativePath}:${proposal.line}`
+                );
+            }
+
+            indexes.add(index);
+        }
 
         const updatedLines = lines.filter(
             (_, index) => !indexes.has(index)

@@ -110,3 +110,75 @@ test("ignores unsupported fix categories", async () => {
         await rm(root, { recursive: true, force: true });
     }
 });
+
+test("prevents symlink escape during preview", async () => {
+    const root = await createFixture();
+    const outside = await mkdtemp(path.join(os.tmpdir(), "night-watch-outside-"));
+
+    try {
+        const outsideFile = path.join(outside, "outside.js");
+        await writeFile(outsideFile, "debugger;\n");
+
+        await import("node:fs/promises").then(({ symlink }) =>
+            symlink(outsideFile, path.join(root, "src", "linked.js"))
+        );
+
+        const proposals = await previewFixes(root, [{
+            id: "issue-link",
+            category: "debug_statement",
+            file: "src/linked.js",
+            line: 1
+        }]);
+
+        assert.deepEqual(proposals, []);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+        await rm(outside, { recursive: true, force: true });
+    }
+});
+
+test("rejects forged proposals that target non-debugger lines", async () => {
+    const root = await createFixture();
+
+    try {
+        await assert.rejects(
+            applyFixes(root, [{
+                status: "PROPOSED",
+                category: "debug_statement",
+                file: "src/app.js",
+                line: 1,
+                before: "const ready = true;"
+            }]),
+            /Invalid or unsafe fix proposal/
+        );
+
+        const content = await readFile(path.join(root, "src/app.js"), "utf8");
+        assert.match(content, /const ready = true;/);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("rejects duplicate proposals for the same line", async () => {
+    const root = await createFixture();
+
+    try {
+        const proposal = {
+            status: "PROPOSED",
+            category: "debug_statement",
+            file: "src/app.js",
+            line: 2,
+            before: "debugger;"
+        };
+
+        await assert.rejects(
+            applyFixes(root, [proposal, { ...proposal }]),
+            /Duplicate fix proposal/
+        );
+
+        const content = await readFile(path.join(root, "src/app.js"), "utf8");
+        assert.match(content, /debugger;/);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
