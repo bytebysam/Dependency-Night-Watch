@@ -134,7 +134,11 @@ export async function scanIssues({
 
         allIssues.push(...data.issues.map(issue => normalizeIssue(issue, projectKey)));
 
-        if (allIssues.length >= total) {
+        if (allIssues.length > total) {
+            throw new Error("SonarQube returned more issues than its reported total");
+        }
+
+        if (allIssues.length === total) {
             break;
         }
 
@@ -142,10 +146,6 @@ export async function scanIssues({
             throw new Error(
                 "SonarQube returned an empty page before all issues were retrieved"
             );
-        }
-
-        if (allIssues.length > total) {
-            throw new Error("SonarQube returned more issues than its reported total");
         }
 
         page += 1;

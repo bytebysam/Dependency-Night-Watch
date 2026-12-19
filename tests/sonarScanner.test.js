@@ -165,6 +165,19 @@ test("rejects issue totals above the search limit", async () => {
     );
 });
 
+test("rejects more issues than the reported total", async () => {
+    await assert.rejects(
+        scanIssues({
+            ...config,
+            fetchImpl: async () => createResponse(
+                [{ key: "ISSUE-1" }, { key: "ISSUE-2" }],
+                1
+            )
+        }),
+        /more issues than its reported total/
+    );
+});
+
 test("rejects empty pages before reaching the reported total", async () => {
     await assert.rejects(
         scanIssues({
@@ -174,7 +187,6 @@ test("rejects empty pages before reaching the reported total", async () => {
         /empty page before all issues/
     );
 });
-
 
 const componentPathCases = [
     {
