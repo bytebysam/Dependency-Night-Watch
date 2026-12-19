@@ -18,6 +18,13 @@ function createResponse(issues, total, status = 200) {
     };
 }
 
+async function scanSingleIssue(issue) {
+    return scanIssues({
+        ...config,
+        fetchImpl: async () => createResponse([issue], 1)
+    });
+}
+
 const config = {
     token: "test-token",
     projectKey: "sample-project",
@@ -169,62 +176,42 @@ test("rejects empty pages before reaching the reported total", async () => {
 });
 
 
-test("normalizes valid Sonar component paths to repository-relative paths", async () => {
-    const result = await scanIssues({
-        ...config,
-        fetchImpl: async () => createResponse([{
-            key: "ISSUE-PATH",
-            component: "sample-project:src/tools/scanner.js"
-        }], 1)
+const componentPathCases = [
+    {
+        name: "normalizes valid Sonar component paths to repository-relative paths",
+        key: "ISSUE-PATH",
+        component: "sample-project:src/tools/scanner.js",
+        expected: "src/tools/scanner.js"
+    },
+    {
+        name: "rejects component paths from another project",
+        key: "ISSUE-PREFIX",
+        component: "another-project:src/app.js",
+        expected: null
+    },
+    {
+        name: "rejects component paths containing traversal segments",
+        key: "ISSUE-TRAVERSAL",
+        component: "sample-project:src/../secret.js",
+        expected: null
+    },
+    {
+        name: "rejects component paths containing backslashes",
+        key: "ISSUE-BACKSLASH",
+        component: "sample-project:src\\\\app.js",
+        expected: null
+    },
+    {
+        name: "returns null for project-level components without a file path",
+        key: "ISSUE-PROJECT",
+        component: "sample-project",
+        expected: null
+    }
+];
+
+for (const { name, key, component, expected } of componentPathCases) {
+    test(name, async () => {
+        const result = await scanSingleIssue({ key, component });
+        assert.equal(result[0].filePath, expected);
     });
-
-    assert.equal(result[0].filePath, "src/tools/scanner.js");
-});
-
-test("rejects component paths from another project", async () => {
-    const result = await scanIssues({
-        ...config,
-        fetchImpl: async () => createResponse([{
-            key: "ISSUE-PREFIX",
-            component: "another-project:src/app.js"
-        }], 1)
-    });
-
-    assert.equal(result[0].filePath, null);
-});
-
-test("rejects component paths containing traversal segments", async () => {
-    const result = await scanIssues({
-        ...config,
-        fetchImpl: async () => createResponse([{
-            key: "ISSUE-TRAVERSAL",
-            component: "sample-project:src/../secret.js"
-        }], 1)
-    });
-
-    assert.equal(result[0].filePath, null);
-});
-
-test("rejects component paths containing backslashes", async () => {
-    const result = await scanIssues({
-        ...config,
-        fetchImpl: async () => createResponse([{
-            key: "ISSUE-BACKSLASH",
-            component: "sample-project:src\\\\app.js"
-        }], 1)
-    });
-
-    assert.equal(result[0].filePath, null);
-});
-
-test("returns null for project-level components without a file path", async () => {
-    const result = await scanIssues({
-        ...config,
-        fetchImpl: async () => createResponse([{
-            key: "ISSUE-PROJECT",
-            component: "sample-project"
-        }], 1)
-    });
-
-    assert.equal(result[0].filePath, null);
-});
+}
