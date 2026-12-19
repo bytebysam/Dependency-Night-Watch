@@ -63,7 +63,7 @@ export async function runTasks(runId, tasks, handlers) {
         });
 
         try {
-            await handlers[task.id]();
+            await handlers[task.id](runId);
 
             completed.add(task.id);
 
