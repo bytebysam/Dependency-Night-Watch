@@ -103,3 +103,20 @@ test("reports file sizes", async () => {
         await rm(root, { recursive: true, force: true });
     }
 });
+
+test("marks the scan truncated only when files remain beyond the limit", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "scanner-limit-"));
+
+    try {
+        for (let index = 0; index < 501; index += 1) {
+            await writeFile(path.join(root, `file-${index}.txt`), "");
+        }
+
+        const result = await scanRepository(root);
+
+        assert.equal(result.totalFiles, 500);
+        assert.equal(result.truncated, true);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
