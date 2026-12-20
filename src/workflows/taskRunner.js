@@ -123,7 +123,6 @@ export async function runTasks(runId, tasks, handlers) {
 
             // Persist each result in the same checkpoint that marks its task
             // complete, so a resumed workflow can consume prior outputs.
-            checkpoint.taskResults[task.id] = result ?? null;
             completed.add(task.id);
 
             checkpoint.completedTasks = [...completed];
