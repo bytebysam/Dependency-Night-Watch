@@ -5,6 +5,55 @@ import {
 
 import { logEvent } from "../storage/runLogger.js";
 
+function setTaskResult(taskResults, taskId, result) {
+    Object.defineProperty(taskResults, taskId, {
+        value: result,
+        enumerable: true,
+        configurable: true,
+        writable: true
+    });
+}
+
+function normalizeTaskResults(checkpoint) {
+    if (
+        !checkpoint.taskResults ||
+        typeof checkpoint.taskResults !== "object" ||
+        Array.isArray(checkpoint.taskResults)
+    ) {
+        checkpoint.taskResults = {};
+    }
+
+    if (Array.isArray(checkpoint.undefinedTaskResults)) {
+        for (const taskId of checkpoint.undefinedTaskResults) {
+            if (Object.hasOwn(checkpoint.taskResults, taskId)) {
+                setTaskResult(checkpoint.taskResults, taskId, undefined);
+            }
+        }
+    }
+
+    delete checkpoint.undefinedTaskResults;
+}
+
+async function persistCheckpoint(runId, checkpoint) {
+    const taskResults = {};
+    const undefinedTaskResults = [];
+
+    for (const [taskId, result] of Object.entries(checkpoint.taskResults)) {
+        if (result === undefined) {
+            setTaskResult(taskResults, taskId, null);
+            undefinedTaskResults.push(taskId);
+        } else {
+            setTaskResult(taskResults, taskId, result);
+        }
+    }
+
+    await saveCheckpoint(runId, {
+        ...checkpoint,
+        taskResults,
+        undefinedTaskResults
+    });
+}
+
 export async function runTasks(runId, tasks, handlers) {
     const taskIds = tasks.map(task => task.id);
 
@@ -26,8 +75,8 @@ export async function runTasks(runId, tasks, handlers) {
             completedTasks: [],
             pendingTasks: taskIds,
             currentTask: null,
-            taskResults: {},
-            errors: []
+            errors: [],
+            taskResults: {}
         };
 
         await logEvent(runId, "RUN_STARTED");
@@ -41,12 +90,14 @@ export async function runTasks(runId, tasks, handlers) {
         });
     }
 
+    normalizeTaskResults(checkpoint);
+
     const completed = new Set(checkpoint.completedTasks);
 
     checkpoint.pendingTasks = taskIds.filter(id => !completed.has(id));
     checkpoint.status = "RUNNING";
 
-    await saveCheckpoint(runId, checkpoint);
+    await persistCheckpoint(runId, checkpoint);
 
     for (const task of tasks) {
         if (completed.has(task.id)) {
@@ -60,14 +111,15 @@ export async function runTasks(runId, tasks, handlers) {
         console.log(`STARTING: ${task.id}`);
 
         checkpoint.currentTask = task.id;
-        await saveCheckpoint(runId, checkpoint);
+        await persistCheckpoint(runId, checkpoint);
 
         await logEvent(runId, "TASK_STARTED", {
             taskId: task.id
         });
 
         try {
-            const result = await handlers[task.id](runId);
+            const taskResult = await handlers[task.id](runId);
+            setTaskResult(checkpoint.taskResults, task.id, taskResult);
 
             // Persist each result in the same checkpoint that marks its task
             // complete, so a resumed workflow can consume prior outputs.
@@ -80,7 +132,7 @@ export async function runTasks(runId, tasks, handlers) {
             );
             checkpoint.currentTask = null;
 
-            await saveCheckpoint(runId, checkpoint);
+            await persistCheckpoint(runId, checkpoint);
 
             await logEvent(runId, "TASK_COMPLETED", {
                 taskId: task.id
@@ -96,7 +148,7 @@ export async function runTasks(runId, tasks, handlers) {
                 timestamp: new Date().toISOString()
             });
 
-            await saveCheckpoint(runId, checkpoint);
+            await persistCheckpoint(runId, checkpoint);
 
             await logEvent(runId, "TASK_FAILED", {
                 taskId: task.id,
@@ -111,7 +163,7 @@ export async function runTasks(runId, tasks, handlers) {
     checkpoint.status = "COMPLETED";
     checkpoint.currentTask = null;
 
-    await saveCheckpoint(runId, checkpoint);
+    await persistCheckpoint(runId, checkpoint);
     await logEvent(runId, "RUN_COMPLETED");
 
     console.log("ALL TASKS COMPLETED");
