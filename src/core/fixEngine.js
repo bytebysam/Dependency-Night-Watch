@@ -3,7 +3,7 @@ import path from "node:path";
 
 const SAFE_FIXES = {
     debug_statement: {
-        pattern: /^\\s*debugger\\s*;?\\s*(?:\\/\\/.*)?$/,
+        pattern: /^\s*debugger\s*;?\s*(?:\/\/.*)?$/,
         description: "Remove standalone debugger statement"
     }
 };
@@ -14,7 +14,7 @@ function resolveInsideRoot(root, relativePath) {
     const relative = path.relative(absoluteRoot, filePath);
 
     if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
-        throw new Error(`Unsafe file path: ${relativePath}`);
+        throw new Error(\`Unsafe file path: \${relativePath}\`);
     }
 
     return { absoluteRoot, filePath, relative };
@@ -40,7 +40,7 @@ export async function previewFixes(root, issues) {
         }
 
         const content = await readFile(filePath, "utf8");
-        const lines = content.split(/\\r?\\n/);
+        const lines = content.split(/\r?\n/);
         const index = issue.line - 1;
 
         if (index >= lines.length) continue;
@@ -94,7 +94,7 @@ export async function applyFixes(root, proposals) {
 
         if (existing && existing.before !== proposal.before) {
             throw new Error(
-                `Conflicting proposals for ${relative}:${proposal.line}`
+                \`Conflicting proposals for \${relative}:\${proposal.line}\`
             );
         }
 
@@ -105,15 +105,15 @@ export async function applyFixes(root, proposals) {
         const { filePath } = resolveInsideRoot(root, relativePath);
         const fileProposals = [...proposalMap.values()];
         const original = await readFile(filePath, "utf8");
-        const newline = original.includes("\\r\\n") ? "\\r\\n" : "\\n";
-        const lines = original.split(/\\r?\\n/);
+        const newline = original.includes("\r\n") ? "\r\n" : "\n";
+        const lines = original.split(/\r?\n/);
 
         for (const proposal of fileProposals) {
             const index = proposal.line - 1;
 
             if (index >= lines.length || lines[index] !== proposal.before) {
                 throw new Error(
-                    `File changed since preview: ${relativePath}:${proposal.line}`
+                    \`File changed since preview: \${relativePath}:\${proposal.line}\`
                 );
             }
         }
