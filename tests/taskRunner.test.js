@@ -55,6 +55,47 @@ test("skips completed tasks when resuming a workflow", async () => {
     assert.deepEqual(result.completedTasks, ["scan", "analyse"]);
 });
 
+test("persists task results and restores them without rerunning completed tasks", async () => {
+    const runId = createRunId();
+    let scanCalls = 0;
+    let analyseCalls = 0;
+
+    const firstRun = await runTasks(runId, [
+        { id: "scan" },
+        { id: "analyse" }
+    ], {
+        scan: async () => {
+            scanCalls++;
+            return { issues: [{ key: "ISSUE-1" }], total: 1 };
+        },
+        analyse: async () => {
+            analyseCalls++;
+            return { selected: ["ISSUE-1"] };
+        }
+    });
+
+    assert.deepEqual(firstRun.taskResults, {
+        scan: { issues: [{ key: "ISSUE-1" }], total: 1 },
+        analyse: { selected: ["ISSUE-1"] }
+    });
+
+    const resumed = await runTasks(runId, [
+        { id: "scan" },
+        { id: "analyse" }
+    ], {
+        scan: async () => {
+            throw new Error("Completed scan must not run again");
+        },
+        analyse: async () => {
+            throw new Error("Completed analysis must not run again");
+        }
+    });
+
+    assert.equal(scanCalls, 1);
+    assert.equal(analyseCalls, 1);
+    assert.deepEqual(resumed.taskResults, firstRun.taskResults);
+});
+
 test("retries a failed task without repeating completed tasks", async () => {
     const runId = createRunId();
 
