@@ -14,7 +14,7 @@ function resolveInsideRoot(root, relativePath) {
     const relative = path.relative(absoluteRoot, filePath);
 
     if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
-        throw new Error(\`Unsafe file path: \${relativePath}\`);
+        throw new Error("Unsafe file path: " + relativePath);
     }
 
     return { absoluteRoot, filePath, relative };
@@ -94,7 +94,7 @@ export async function applyFixes(root, proposals) {
 
         if (existing && existing.before !== proposal.before) {
             throw new Error(
-                \`Conflicting proposals for \${relative}:\${proposal.line}\`
+                "Conflicting proposals for " + relative + ":" + proposal.line
             );
         }
 
@@ -113,7 +113,7 @@ export async function applyFixes(root, proposals) {
 
             if (index >= lines.length || lines[index] !== proposal.before) {
                 throw new Error(
-                    \`File changed since preview: \${relativePath}:\${proposal.line}\`
+                    "File changed since preview: " + relativePath + ":" + proposal.line
                 );
             }
         }
