@@ -118,7 +118,7 @@ export async function runTasks(runId, tasks, handlers) {
         });
 
         try {
-            const taskResult = await handlers[task.id](runId);
+            const taskResult = await handlers[task.id](runId, checkpoint.taskResults);
             setTaskResult(checkpoint.taskResults, task.id, taskResult);
 
             // Persist each result in the same checkpoint that marks its task
