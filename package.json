@@ -4,7 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "nightwatch": "node src/nightwatch.js"
   },
   "keywords": [],
   "author": "",
