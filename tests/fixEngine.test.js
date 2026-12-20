@@ -11,7 +11,7 @@ async function createFixture() {
     await mkdir(path.join(root, "src"));
     await writeFile(
         path.join(root, "src", "app.js"),
-        "const ready = true;\\ndebugger;\\nconsole.log(ready);\\n"
+        "const ready = true;\ndebugger;\nconsole.log(ready);\n"
     );
     return root;
 }
@@ -61,7 +61,7 @@ test("rejects a source line changed after preview", async () => {
 
         await writeFile(
             path.join(root, "src/app.js"),
-            "const ready = true;\\nconsole.log('changed');\\n"
+            "const ready = true;\nconsole.log('changed');\n"
         );
 
         await assert.rejects(
