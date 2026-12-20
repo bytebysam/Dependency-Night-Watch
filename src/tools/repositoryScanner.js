@@ -10,13 +10,16 @@ const IGNORED_DIRECTORIES = new Set([
     ".next"
 ]);
 
+const MAX_FILES = 500;
+
 export async function scanRepository(root = process.cwd()) {
+    const absoluteRoot = path.resolve(root);
     const files = [];
     const errors = [];
-    const MAX_FILES = 500;
+    let truncated = false;
 
     async function walk(directory) {
-        if (files.length >= MAX_FILES) return;
+        if (truncated) return;
 
         let entries;
 
@@ -24,14 +27,14 @@ export async function scanRepository(root = process.cwd()) {
             entries = await readdir(directory, { withFileTypes: true });
         } catch (error) {
             errors.push({
-                path: path.relative(root, directory),
+                path: path.relative(absoluteRoot, directory),
                 message: error.message
             });
             return;
         }
 
         for (const entry of entries) {
-            if (files.length >= MAX_FILES) break;
+            if (truncated) break;
 
             const fullPath = path.join(directory, entry.name);
 
@@ -46,24 +49,29 @@ export async function scanRepository(root = process.cwd()) {
 
             if (!entry.isFile()) continue;
 
+            if (files.length >= MAX_FILES) {
+                truncated = true;
+                break;
+            }
+
             try {
                 const details = await stat(fullPath);
 
                 files.push({
-                    path: path.relative(root, fullPath),
+                    path: path.relative(absoluteRoot, fullPath),
                     extension: path.extname(entry.name) || "[no extension]",
                     sizeBytes: details.size
                 });
             } catch (error) {
                 errors.push({
-                    path: path.relative(root, fullPath),
+                    path: path.relative(absoluteRoot, fullPath),
                     message: error.message
                 });
             }
         }
     }
 
-    await walk(root);
+    await walk(absoluteRoot);
 
     const extensionCounts = {};
 
@@ -73,10 +81,10 @@ export async function scanRepository(root = process.cwd()) {
     }
 
     return {
-        root,
+        root: absoluteRoot,
         scannedAt: new Date().toISOString(),
         totalFiles: files.length,
-        truncated: files.length >= MAX_FILES,
+        truncated,
         extensionCounts,
         files,
         errors
