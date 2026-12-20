@@ -11,7 +11,7 @@ async function createFixture() {
     await mkdir(path.join(root, "src"));
     await writeFile(
         path.join(root, "src", "app.js"),
-        "const ready = true;\ndebugger;\nconsole.log(ready);\n"
+        "const ready = true;\\ndebugger;\\nconsole.log(ready);\\n"
     );
     return root;
 }
@@ -20,10 +20,8 @@ test("previews a standalone debugger removal", async () => {
     const root = await createFixture();
     try {
         const proposals = await previewFixes(root, [{
-            id: "issue-1",
-            category: "debug_statement",
-            file: "src/app.js",
-            line: 2
+            id: "issue-1", category: "debug_statement",
+            file: "src/app.js", line: 2
         }]);
 
         assert.equal(proposals[0].status, "PROPOSED");
@@ -38,10 +36,8 @@ test("applies an approved debugger removal", async () => {
     const root = await createFixture();
     try {
         const proposals = await previewFixes(root, [{
-            id: "issue-1",
-            category: "debug_statement",
-            file: "src/app.js",
-            line: 2
+            id: "issue-1", category: "debug_statement",
+            file: "src/app.js", line: 2
         }]);
 
         const applied = await applyFixes(root, proposals);
@@ -59,15 +55,13 @@ test("rejects a source line changed after preview", async () => {
     const root = await createFixture();
     try {
         const proposals = await previewFixes(root, [{
-            id: "issue-1",
-            category: "debug_statement",
-            file: "src/app.js",
-            line: 2
+            id: "issue-1", category: "debug_statement",
+            file: "src/app.js", line: 2
         }]);
 
         await writeFile(
             path.join(root, "src/app.js"),
-            "const ready = true;\nconsole.log('changed');\n"
+            "const ready = true;\\nconsole.log('changed');\\n"
         );
 
         await assert.rejects(
@@ -83,10 +77,8 @@ test("prevents directory traversal during preview", async () => {
     const root = await createFixture();
     try {
         const proposals = await previewFixes(root, [{
-            id: "issue-1",
-            category: "debug_statement",
-            file: "../outside.js",
-            line: 1
+            id: "issue-1", category: "debug_statement",
+            file: "../outside.js", line: 1
         }]);
 
         assert.deepEqual(proposals, []);
@@ -99,10 +91,38 @@ test("ignores unsupported fix categories", async () => {
     const root = await createFixture();
     try {
         const proposals = await previewFixes(root, [{
-            id: "issue-1",
-            category: "unsafe_type",
-            file: "src/app.js",
-            line: 1
+            id: "issue-1", category: "unsafe_type",
+            file: "src/app.js", line: 1
+        }]);
+
+        assert.deepEqual(proposals, []);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("ignores duplicate identical proposals for the same line", async () => {
+    const root = await createFixture();
+    try {
+        const issue = {
+            id: "issue-1", category: "debug_statement",
+            file: "src/app.js", line: 2
+        };
+        const proposals = await previewFixes(root, [issue, { ...issue, id: "issue-2" }]);
+        const applied = await applyFixes(root, proposals);
+
+        assert.equal(applied[0].fixesApplied, 1);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("rejects invalid line numbers", async () => {
+    const root = await createFixture();
+    try {
+        const proposals = await previewFixes(root, [{
+            id: "issue-1", category: "debug_statement",
+            file: "src/app.js", line: 0
         }]);
 
         assert.deepEqual(proposals, []);
