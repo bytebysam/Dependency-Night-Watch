@@ -136,3 +136,39 @@ test("does not follow symbolic links to external directories", async () => {
         await rm(external, { recursive: true, force: true });
     }
 });
+
+test("limits scanning to 500 files and marks the result truncated", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "scanner-limit-"));
+
+    try {
+        for (let i = 0; i < 501; i++) {
+            await writeFile(
+                path.join(root, `file-${String(i).padStart(3, "0")}.js`),
+                "test"
+            );
+        }
+
+        const result = await scanRepository(root);
+
+        assert.equal(result.totalFiles, 500);
+        assert.equal(result.files.length, 500);
+        assert.equal(result.truncated, true);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("uses no-extension label for files without an extension", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "scanner-no-ext-"));
+
+    try {
+        await writeFile(path.join(root, "README"), "project notes");
+
+        const result = await scanRepository(root);
+
+        assert.equal(result.extensionCounts["[no extension]"], 1);
+        assert.equal(result.files[0].extension, "[no extension]");
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});

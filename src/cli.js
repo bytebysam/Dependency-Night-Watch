@@ -1,98 +1,128 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { analyzeRepository } from "./core/debtAnalyzer.js";
 import { prioritizeIssues } from "./core/prioritizer.js";
 import { previewFixes, applyFixes } from "./core/fixEngine.js";
 
-const target = process.argv[2];
-const shouldApply = process.argv.includes("--apply");
+export async function runCli({
+    args = process.argv.slice(2),
+    cwd = process.cwd(),
+    analyze = analyzeRepository,
+    prioritize = prioritizeIssues,
+    preview = previewFixes,
+    apply = applyFixes,
+    log = console.log,
+    error = console.error,
+    now = Date.now,
+    makeDirectory = mkdir,
+    saveFile = writeFile
+} = {}) {
+    const target = args[0];
+    const shouldApply = args.includes("--apply");
 
-if (!target) {
-    console.error("Usage: node src/cli.js <repository-path> [--apply]");
-    process.exit(1);
-}
+    if (!target) {
+        error("Usage: node src/cli.js <repository-path> [--apply]");
+        return 1;
+    }
 
-const root = path.resolve(target);
+    const root = path.resolve(cwd, target);
 
-console.log("\nTECH DEBT NIGHT CREW");
-console.log("====================");
-console.log("Repository:", root);
-console.log("Mode:", shouldApply ? "APPLY" : "PREVIEW");
+    log("\nTECH DEBT NIGHT CREW");
+    log("====================");
+    log("Repository:", root);
+    log("Mode:", shouldApply ? "APPLY" : "PREVIEW");
 
-let report = await analyzeRepository(root);
-let issues = prioritizeIssues(report.issues);
+    let report = await analyze(root);
+    let issues = prioritize(report.issues);
 
-console.log("\nANALYSIS COMPLETE");
-console.log("Files scanned:", report.filesScanned);
-console.log("Issues found:", issues.length);
+    log("\nANALYSIS COMPLETE");
+    log("Files scanned:", report.filesScanned);
+    log("Issues found:", issues.length);
+    log("\nPRIORITIZED ISSUES");
 
-console.log("\nPRIORITIZED ISSUES");
+    for (const issue of issues) {
+        log(`[${issue.priority}] ${issue.file}:${issue.line} - ${issue.message}`);
+    }
 
-for (const issue of issues) {
-    console.log(
-        `[${issue.priority}] ${issue.file}:${issue.line} - ${issue.message}`
+    const proposals = await preview(root, issues);
+
+    log("\nFIX PROPOSALS");
+    log("-------------");
+
+    if (proposals.length === 0) {
+        log("No automatic fixes available.");
+    }
+
+    for (const proposal of proposals) {
+        log(`\n${proposal.status}: ${proposal.file}:${proposal.line}`);
+        log(proposal.description);
+
+        if (proposal.status === "PROPOSED") {
+            log("Before:", proposal.before);
+            log("After: ", proposal.after || "[line removed]");
+        }
+    }
+
+    let appliedFixes = [];
+
+    if (shouldApply) {
+        appliedFixes = await apply(root, proposals);
+
+        log("\nAPPLIED FIXES");
+
+        if (appliedFixes.length === 0) {
+            log("No eligible fixes were applied.");
+        }
+
+        for (const item of appliedFixes) {
+            log(`${item.file}: ${item.fixesApplied} fix(es)`);
+        }
+
+        log("\nRe-scanning repository...");
+        report = await analyze(root);
+        issues = prioritize(report.issues);
+    }
+
+    const finalReport = {
+        ...report,
+        issues,
+        fixMode: shouldApply ? "APPLY" : "PREVIEW",
+        proposedFixes: proposals,
+        appliedFixes
+    };
+
+    await makeDirectory(path.resolve(cwd, "reports"), {
+        recursive: true
+    });
+
+    const filename = `debt-report-${now()}.json`;
+    const reportPath = path.resolve(cwd, "reports", filename);
+
+    await saveFile(
+        reportPath,
+        JSON.stringify(finalReport, null, 2)
     );
+
+    log("\nFINAL SUMMARY");
+    log("Files scanned:", report.filesScanned);
+    log("Remaining issues:", issues.length);
+    log("Fixes applied:", appliedFixes.length);
+    log("Report saved:", path.relative(cwd, reportPath));
+
+    return 0;
 }
 
-const proposals = await previewFixes(root, issues);
+const isDirectExecution =
+    process.argv[1] &&
+    import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
 
-console.log("\nFIX PROPOSALS");
-console.log("-------------");
-
-if (proposals.length === 0) {
-    console.log("No automatic fixes available.");
-}
-
-for (const proposal of proposals) {
-    console.log(`\n${proposal.status}: ${proposal.file}:${proposal.line}`);
-    console.log(proposal.description);
-
-    if (proposal.status === "PROPOSED") {
-        console.log("Before:", proposal.before);
-        console.log("After: ", proposal.after || "[line removed]");
+if (isDirectExecution) {
+    try {
+        process.exitCode = await runCli();
+    } catch (err) {
+        console.error("CLI FAILED:", err.message);
+        process.exitCode = 1;
     }
 }
-
-let appliedFixes = [];
-
-if (shouldApply) {
-    appliedFixes = await applyFixes(root, proposals);
-
-    console.log("\nAPPLIED FIXES");
-
-    if (appliedFixes.length === 0) {
-        console.log("No eligible fixes were applied.");
-    }
-
-    for (const item of appliedFixes) {
-        console.log(`${item.file}: ${item.fixesApplied} fix(es)`);
-    }
-
-    console.log("\nRe-scanning repository...");
-    report = await analyzeRepository(root);
-    issues = prioritizeIssues(report.issues);
-}
-
-const finalReport = {
-    ...report,
-    issues,
-    fixMode: shouldApply ? "APPLY" : "PREVIEW",
-    proposedFixes: proposals,
-    appliedFixes
-};
-
-await mkdir("reports", { recursive: true });
-
-const filename = `debt-report-${Date.now()}.json`;
-
-await writeFile(
-    path.join("reports", filename),
-    JSON.stringify(finalReport, null, 2)
-);
-
-console.log("\nFINAL SUMMARY");
-console.log("Files scanned:", report.filesScanned);
-console.log("Remaining issues:", issues.length);
-console.log("Fixes applied:", appliedFixes.length);
-console.log("Report saved:", `reports/${filename}`);
