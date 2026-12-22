@@ -182,3 +182,39 @@ test("rejects duplicate proposals for the same line", async () => {
         await rm(root, { recursive: true, force: true });
     }
 });
+
+test("matches only standalone debugger statements", async () => {
+    const root = await createFixture();
+
+    const cases = [
+        { line: "debugger;", expected: "PROPOSED" },
+        { line: "\tdebugger;", expected: "PROPOSED" },
+        { line: "debugger; // temporary", expected: "PROPOSED" },
+        { line: "debuggerSomething;", expected: "MANUAL_REVIEW" },
+        { line: "const debuggerEnabled = true;", expected: "MANUAL_REVIEW" }
+    ];
+
+    try {
+        for (const [index, item] of cases.entries()) {
+            await writeFile(
+                path.join(root, "src", "app.js"),
+                item.line + "\n"
+            );
+
+            const proposals = await previewFixes(root, [{
+                id: `matcher-test-${index}`,
+                category: "debug_statement",
+                file: "src/app.js",
+                line: 1
+            }]);
+
+            assert.equal(
+                proposals[0]?.status,
+                item.expected,
+                `Unexpected result for: ${JSON.stringify(item.line)}`
+            );
+        }
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});

@@ -1,4 +1,4 @@
-import { readdir, stat } from "node:fs/promises";
+import { readdir, stat, realpath } from "node:fs/promises";
 import path from "node:path";
 
 const IGNORED_DIRECTORIES = new Set([
@@ -10,30 +10,48 @@ const IGNORED_DIRECTORIES = new Set([
     ".next"
 ]);
 
+const MAX_FILES = 500;
+
 export async function scanRepository(root = process.cwd()) {
+    const absoluteRoot = await realpath(path.resolve(root));
     const files = [];
     const errors = [];
-    const MAX_FILES = 500;
+    let truncated = false;
 
     async function walk(directory) {
-        if (files.length >= MAX_FILES) return;
+        if (truncated) return;
+
+        const realDirectory = await realpath(directory);
+        const relativeDirectory = path.relative(absoluteRoot, realDirectory);
+
+        if (
+            relativeDirectory === ".." ||
+            relativeDirectory.startsWith(`..${path.sep}`) ||
+            path.isAbsolute(relativeDirectory)
+        ) {
+            errors.push({
+                path: relativeDirectory,
+                message: "Directory escaped repository root."
+            });
+            return;
+        }
 
         let entries;
 
         try {
-            entries = await readdir(directory, { withFileTypes: true });
+            entries = await readdir(realDirectory, { withFileTypes: true });
         } catch (error) {
             errors.push({
-                path: path.relative(root, directory),
+                path: path.relative(absoluteRoot, realDirectory),
                 message: error.message
             });
             return;
         }
 
         for (const entry of entries) {
-            if (files.length >= MAX_FILES) break;
+            if (truncated) break;
 
-            const fullPath = path.join(directory, entry.name);
+            const fullPath = path.join(realDirectory, entry.name);
 
             if (entry.isSymbolicLink()) continue;
 
@@ -46,24 +64,28 @@ export async function scanRepository(root = process.cwd()) {
 
             if (!entry.isFile()) continue;
 
+            if (files.length >= MAX_FILES) {
+                truncated = true;
+                break;
+            }
+
             try {
                 const details = await stat(fullPath);
-
                 files.push({
-                    path: path.relative(root, fullPath),
+                    path: path.relative(absoluteRoot, fullPath),
                     extension: path.extname(entry.name) || "[no extension]",
                     sizeBytes: details.size
                 });
             } catch (error) {
                 errors.push({
-                    path: path.relative(root, fullPath),
+                    path: path.relative(absoluteRoot, fullPath),
                     message: error.message
                 });
             }
         }
     }
 
-    await walk(root);
+    await walk(absoluteRoot);
 
     const extensionCounts = {};
 
@@ -73,10 +95,10 @@ export async function scanRepository(root = process.cwd()) {
     }
 
     return {
-        root,
+        root: absoluteRoot,
         scannedAt: new Date().toISOString(),
         totalFiles: files.length,
-        truncated: files.length >= MAX_FILES,
+        truncated,
         extensionCounts,
         files,
         errors

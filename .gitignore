@@ -11,3 +11,12 @@ runs/logs/
 
 *.tmp
 .DS_Store
+/sonar-scanner/
+
+# Generated analysis and coverage data
+.scannerwork/
+coverage/
+
+# Build artifacts
+dist/
+build/

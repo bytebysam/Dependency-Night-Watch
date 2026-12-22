@@ -103,3 +103,36 @@ test("reports file sizes", async () => {
         await rm(root, { recursive: true, force: true });
     }
 });
+
+test("does not follow symbolic links to external directories", async () => {
+    const root = await createFixture();
+    const external = await mkdtemp(path.join(os.tmpdir(), "scanner-external-"));
+
+    try {
+        await writeFile(
+            path.join(external, "secret.js"),
+            "const secret = true;"
+        );
+
+        await symlink(
+            external,
+            path.join(root, "external-link"),
+            "dir"
+        );
+
+        const result = await scanRepository(root);
+
+        assert.equal(
+            result.files.some(file => file.path.includes("external-link")),
+            false
+        );
+
+        assert.equal(
+            result.files.some(file => file.path.includes("secret.js")),
+            false
+        );
+    } finally {
+        await rm(root, { recursive: true, force: true });
+        await rm(external, { recursive: true, force: true });
+    }
+});

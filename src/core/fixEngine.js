@@ -5,9 +5,37 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 
+function isStandaloneDebugger(line) {
+    if (typeof line !== "string") return false;
+
+    let index = 0;
+
+    while (line[index] === " " || line[index] === "\t") {
+        index++;
+    }
+
+    if (!line.startsWith("debugger", index)) return false;
+
+    index += "debugger".length;
+
+    while (line[index] === " " || line[index] === "\t") {
+        index++;
+    }
+
+    if (line[index] === ";") {
+        index++;
+    }
+
+    while (line[index] === " " || line[index] === "\t") {
+        index++;
+    }
+
+    return index === line.length || line.startsWith("//", index);
+}
+
 const SAFE_FIXES = {
     debug_statement: {
-        pattern: /^\s*debugger\s*;?\s*(?:\/\/.*)?$/,
+        matches: isStandaloneDebugger,
         description: "Remove standalone debugger statement"
     }
 };
@@ -72,7 +100,7 @@ export async function previewFixes(root, issues) {
 
         if (index >= lines.length) continue;
 
-        if (!rule.pattern.test(lines[index])) {
+        if (!rule.matches(lines[index])) {
             proposals.push({
                 issueId: issue.id,
                 file: issue.file,
@@ -115,7 +143,7 @@ export async function applyFixes(root, proposals) {
             !Number.isSafeInteger(proposal.line) ||
             proposal.line < 1 ||
             typeof proposal.before !== "string" ||
-            !rule.pattern.test(proposal.before)
+            !rule.matches(proposal.before)
         ) {
             throw new Error("Invalid or unsafe fix proposal");
         }
@@ -156,7 +184,7 @@ export async function applyFixes(root, proposals) {
                 );
             }
 
-            if (!SAFE_FIXES[proposal.category].pattern.test(lines[index])) {
+            if (!SAFE_FIXES[proposal.category].matches(lines[index])) {
                 throw new Error(
                     `Unsafe fix proposal: ${relativePath}:${proposal.line}`
                 );
