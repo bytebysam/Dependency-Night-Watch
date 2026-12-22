@@ -42,12 +42,12 @@ export async function runTirionTask({
         throw new Error("A non-empty task prompt is required");
     }
 
-    if (typeof command !== "string" || !path.isAbsolute(command)) {
-        throw new Error("Tirion command must be configured as an absolute executable path");
-    }
-
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
         throw new Error("timeoutMs must be a positive number");
+    }
+
+    if (typeof command !== "string" || !path.isAbsolute(command)) {
+        throw new Error("Tirion command must be configured as an absolute executable path");
     }
 
     const projectRoot = path.resolve(workspace);
