@@ -1,5 +1,9 @@
+
 import { scanIssues } from "../tools/sonarScanner.js";
 import { prioritizeIssues } from "../agents/planner.js";
+import { scannerAgent } from "../agents/scannerAgent.js";
+import { runAgent } from "@future-agi/omega-sdk";
+
 import { runTasks } from "./taskRunner.js";
 import { createTirionTaskHandler } from "./tirionTask.js";
 import { createVerificationTaskHandler } from "./verificationTask.js";
@@ -25,6 +29,8 @@ export function createNightWatchWorkflow({
     maxIssues = 20,
     scan = scanIssues,
     planner = prioritizeIssues,
+    omegaRunAgent = runAgent,
+    repositoryAgent = scannerAgent,
     tirion = {},
     verification = {}
 }) {
@@ -37,6 +43,7 @@ export function createNightWatchWorkflow({
     }
 
     const tasks = [
+        { id: "omega_scan" },
         { id: "scan" },
         { id: "plan" },
         { id: "tirion" },
@@ -44,6 +51,24 @@ export function createNightWatchWorkflow({
     ];
 
     const handlers = {
+        omega_scan: async () => {
+            const prompt = [
+                "Inspect the repository using the scan_repository tool.",
+                `The absolute workspace path is: ${workspace}`,
+                "You MUST call scan_repository with this workspace path.",
+                "Report total files, extension distribution, important directories, and scan errors.",
+                "Do not modify any files."
+            ].join("\n");
+
+            return omegaRunAgent(
+                repositoryAgent,
+                prompt,
+                {
+                    maxToolCalls: 5
+                }
+            );
+        },
+
         scan: async () => scan(sonarOptions),
 
         plan: async (_runId, results) => {

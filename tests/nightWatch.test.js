@@ -1,3 +1,4 @@
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -6,15 +7,28 @@ import {
     createNightWatchWorkflow
 } from "../src/workflows/nightWatch.js";
 
-test("runs scan, planning, Tirion and verification in order", async () => {
+test("runs Omega scan, SonarQube scan, planning, Tirion and verification in order", async () => {
     const events = [];
     let tirionPrompt = "";
 
     const workflow = createNightWatchWorkflow({
         workspace: "/tmp/night-watch-fixture",
 
+        omegaRunAgent: async (_agent, prompt, options) => {
+            events.push("omega_scan");
+
+            assert.match(prompt, /\/tmp\/night-watch-fixture/);
+            assert.equal(options.maxToolCalls, 5);
+
+            return {
+                status: "COMPLETED",
+                finalText: "Repository scan completed"
+            };
+        },
+
         scan: async () => {
             events.push("scan");
+
             return [
                 {
                     key: "ISSUE-1",
@@ -26,6 +40,7 @@ test("runs scan, planning, Tirion and verification in order", async () => {
 
         planner: issues => {
             events.push("plan");
+
             return issues.map(issue => ({
                 ...issue,
                 priority: "CRITICAL"
@@ -64,7 +79,14 @@ test("runs scan, planning, Tirion and verification in order", async () => {
 
     const result = await workflow.run(`night-watch-${randomUUID()}`);
 
-    assert.deepEqual(events, ["scan", "plan", "tirion", "verify"]);
+    assert.deepEqual(events, [
+        "omega_scan",
+        "scan",
+        "plan",
+        "tirion",
+        "verify"
+    ]);
+
     assert.match(tirionPrompt, /ISSUE-1/);
     assert.equal(result.status, "COMPLETED");
     assert.equal(result.taskResults.plan.total, 1);
@@ -74,6 +96,11 @@ test("runs scan, planning, Tirion and verification in order", async () => {
 test("does not complete workflow when verification fails", async () => {
     const workflow = createNightWatchWorkflow({
         workspace: "/tmp/night-watch-fixture",
+
+        omegaRunAgent: async () => ({
+            status: "COMPLETED",
+            finalText: "Repository scan completed"
+        }),
 
         scan: async () => [],
         planner: issues => issues,
