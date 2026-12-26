@@ -1,6 +1,8 @@
 # Dependency Night Watch
 
-A repository analysis and technical-debt workflow with separate SonarCloud issue retrieval and controlled Tirion execution components.
+**Dependency Night Watch** is a repository analysis and technical-debt workflow that helps developers identify, prioritise, and review code-quality issues.
+
+It retrieves findings from SonarCloud, analyses technical debt, and can prepare proposed fixes for review. A controlled Tirion execution component supports scoped task execution, while checkpoints and structured event logs make workflow progress traceable.
 
 ## Features
 
